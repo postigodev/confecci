@@ -3,6 +3,10 @@ name = "confecci"
 version = "0.1.0"
 edition = "2024"
 default-run = "confecci"
+description = "Generate static wallpapers from local images and color palettes"
+license = "MIT"
+repository = "https://github.com/postigodev/confecci"
+include = ["src/**", "tests/**", "examples/*.toml", "Cargo.toml", "Cargo.lock", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.txt"]
 
 [dependencies]
 anyhow = "1"

@@ -7,7 +7,7 @@ try {
     $stage = New-Item -ItemType Directory -Path ("target/package-" + [guid]::NewGuid())
     $null = New-Item -ItemType Directory -Force dist
     $null = New-Item -ItemType Directory -Path "$stage/assets","$stage/examples"
-    Copy-Item target/release/confecci.exe,target/release/confecci-silent.exe,SETUP.md -Destination $stage.FullName
+    Copy-Item target/release/confecci.exe,target/release/confecci-silent.exe,SETUP.md,LICENSE,THIRD_PARTY_NOTICES.txt -Destination $stage.FullName
     Copy-Item examples/procedural.toml -Destination "$stage/examples"
     $starter = (Get-Content examples/procedural.toml -Raw).Replace('../assets','./assets')
     [IO.File]::WriteAllText("$stage/confecci.toml",$starter)
