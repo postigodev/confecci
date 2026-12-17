@@ -2,7 +2,7 @@
 
 Turn a folder of images into a different wallpaper for each monitor. Confecci picks a color, arranges your images, applies the result through Windows and exits.
 
-[Quick start](#quick-start) � [Layout settings](docs/configuration.md) � [Windows guide](docs/windows.md) � [MIT code license](LICENSE)
+[Quick start](#quick-start) | [Layout settings](docs/configuration.md) | [Windows guide](docs/windows.md) | [MIT code license](LICENSE)
 
 | Compact | Balanced |
 | :--- | :--- |
