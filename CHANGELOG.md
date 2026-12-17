@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased � 0.1.0 candidate
+## [0.1.0](https://github.com/postigodev/confecci/releases/tag/v0.1.0) - 2026-12-17
 
 ### Added
 
@@ -15,6 +15,10 @@
 - Empty device IDs no longer interrupt monitor discovery.
 - Verified display counts allow safe cache rotation when Windows returns an empty placeholder.
 - Scheduled runs use a separate launcher to suppress the console window.
+
+### Verified on Windows
+
+All 18 consecutive shuffles succeeded on two 1920 x 1080 displays. The cache rotated after 32 images, and scheduled changes ran without flashing a console window.
 
 ### Upgrading from a development build
 

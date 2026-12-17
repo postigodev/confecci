@@ -1,4 +1,4 @@
-# Confecci 0.1.0 � Windows x64
+# Confecci 0.1.0 - Windows x64
 
 Extract the entire ZIP into a permanent, writable folder in your user account. Keep both executables together. No installer or administrator account is required. Use a normal interactive Windows 10 (1703+) or Windows 11 session.
 
@@ -30,6 +30,6 @@ The action should point to `confecci-silent.exe`. The launcher takes a config pa
 
 To stop automatic changes run `.\confecci.exe unschedule` before moving or removing the folder. Restore another wallpaper through Windows Settings before deleting the wallpaper cache in `%LOCALAPPDATA%\Confecci\wallpapers`.
 
-## Candidate validation
+## Check the installation
 
-For a quick check use a one-minute interval, observe two runs without a console flash, confirm the last result is zero and verify neither process stays running. Restore your preferred interval afterward. For a two-display stress test, run 18 shuffles and check both screens and the 32-PNG cache limit. Disconnect and reconnect the external display between runs. Record your previous wallpaper settings before testing.
+In PowerShell, run `.\confecci.exe schedule-status` after the first interval. Confirm the last result is zero and both screens update without a console window. If a screen is missing, run `.\confecci.exe monitors` after reconnecting it.
