@@ -9,6 +9,14 @@ pub struct Rect {
     pub w: u32,
     pub h: u32,
 }
+impl Rect {
+    pub fn intersects(self, other: Self) -> bool {
+        self.x < other.x + other.w
+            && other.x < self.x + self.w
+            && self.y < other.y + other.h
+            && other.y < self.y + self.h
+    }
+}
 
 pub fn check_size(w: u32, h: u32) -> Result<()> {
     ensure!(

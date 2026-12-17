@@ -1,15 +1,11 @@
 use crate::{
-    assets,
+    assets, composition,
     config::{Config, color},
     layout,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use image::{Rgba, RgbaImage, imageops};
-use rand::{
-    Rng, SeedableRng,
-    rngs::StdRng,
-    seq::{IndexedRandom, SliceRandom},
-};
+use rand::{SeedableRng, rngs::StdRng, seq::IndexedRandom};
 
 pub fn preview(cfg: &Config, w: u32, h: u32, seed: u64) -> Result<RgbaImage> {
     layout::check_size(w, h)?;
@@ -22,22 +18,15 @@ pub fn preview(cfg: &Config, w: u32, h: u32, seed: u64) -> Result<RgbaImage> {
     )?;
     let a = &cfg.assets;
     let mut paths = assets::discover(&a.directory)?;
-    ensure!(
-        paths.len() >= a.min_count,
-        "found {} assets, need at least {}",
-        paths.len(),
-        a.min_count
-    );
-    let n = rng.random_range(a.min_count..=a.max_count.min(paths.len()));
-    paths.shuffle(&mut rng);
-    paths.truncate(n);
+    let kind = composition::select(cfg, &mut paths, &mut rng)?;
+    let meta = paths.iter().map(|p| a.policy(p)).collect::<Vec<_>>();
     let sizes = paths
         .iter()
         .map(|p| assets::dimensions(p).with_context(|| format!("cannot inspect {}", p.display())))
         .collect::<Result<Vec<_>>>()?;
-    let rects = layout::plan(&cfg.layout, w, h, &sizes, &mut rng)?;
+    let rects = composition::plan(&cfg.layout, kind, (w, h), &sizes, &meta, &mut rng)?;
     let mut canvas = RgbaImage::from_pixel(w, h, Rgba([r, g, b, 255]));
-    for ((path, size), rect) in paths.iter().zip(sizes).zip(rects) {
+    for ((path, size), placement) in paths.iter().zip(sizes).zip(rects) {
         let mut src = assets::load(path, size)
             .with_context(|| format!("cannot decode {}", path.display()))?;
         // Filter premultiplied channels so invisible RGB never bleeds into edges.
@@ -47,7 +36,10 @@ pub fn preview(cfg: &Config, w: u32, h: u32, seed: u64) -> Result<RgbaImage> {
                 *c = ((u16::from(*c) * alpha + 127) / 255) as u8;
             }
         }
-        let resized = imageops::resize(&src, rect.w, rect.h, imageops::FilterType::Triangle);
+        let rect = placement.bounds;
+        let (sw, sh) = placement.size;
+        let resized = imageops::resize(&src, sw, sh, imageops::FilterType::Triangle);
+        let resized = rotate(resized, placement);
         for (x, y, pixel) in resized.enumerate_pixels() {
             let dst = canvas.get_pixel_mut(rect.x + x, rect.y + y);
             let remaining = 255 - u16::from(pixel[3]);
@@ -58,4 +50,26 @@ pub fn preview(cfg: &Config, w: u32, h: u32, seed: u64) -> Result<RgbaImage> {
         }
     }
     Ok(canvas)
+}
+
+// Backward mapping samples a transparent one-pixel border at rotated edges.
+// The input stays premultiplied until it reaches the opaque canvas.
+fn rotate(src: RgbaImage, p: composition::Placement) -> RgbaImage {
+    if p.degrees == 0. {
+        return src;
+    }
+    let (w, h) = src.dimensions();
+    let mut padded = RgbaImage::new(w + 2, h + 2);
+    imageops::replace(&mut padded, &src, 1, 1);
+    drop(src);
+    let (s, c) = p.degrees.to_radians().sin_cos();
+    let (s, c) = (s as f32, c as f32);
+    let r = p.bounds;
+    RgbaImage::from_fn(r.w, r.h, |x, y| {
+        let dx = x as f32 - (r.w - 1) as f32 * 0.5;
+        let dy = y as f32 - (r.h - 1) as f32 * 0.5;
+        let u = c * dx + s * dy + (w + 1) as f32 * 0.5;
+        let v = c * dy - s * dx + (h + 1) as f32 * 0.5;
+        imageops::interpolate_bilinear(&padded, u, v).unwrap_or(Rgba([0; 4]))
+    })
 }

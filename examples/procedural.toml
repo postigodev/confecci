@@ -1,0 +1,27 @@
+[background]
+palette = ["#000000", "#29283C", "#54313C", "#173C35"]
+
+[assets]
+directory = "../assets"
+min_count = 1
+max_count = 2
+
+# Optional rules match the exact filename, including its extension.
+# [assets.metadata."portrait.png"]
+# overlap = "never"
+# solo = false
+
+[layout]
+mode = "procedural"
+anchor = "bottom-right"
+min_scale = 0.19
+max_scale = 0.29
+margin = 0.045
+allow_overlap = true
+rotation_degrees = 12.0
+
+[layout.weights]
+solo = 20
+compact = 35
+loose = 25
+balanced = 20

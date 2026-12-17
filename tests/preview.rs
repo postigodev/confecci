@@ -61,6 +61,39 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn procedural_rotation_replays_and_preserves_alpha() {
+    let f = Fixture::new(1);
+    let config = include_str!("../examples/procedural.toml")
+        .replace("../assets", "images")
+        .replace("max_count = 2", "max_count = 1")
+        .replace("0.19", "0.75")
+        .replace("0.29", "0.75")
+        .replace("12.0", "45.0")
+        .replace(
+            "[layout]",
+            "[assets.metadata.\"excluded.png\"]\nsolo = false\n[layout]",
+        )
+        .replace(
+            "[\"#000000\", \"#29283C\", \"#54313C\", \"#173C35\"]",
+            "[\"#0000FF\"]",
+        );
+    fs::write(f.0.join("settings.toml"), config).unwrap();
+    fs::write(f.0.join("images/excluded.png"), b"not selected").unwrap();
+    RgbaImage::from_pixel(48, 24, Rgba([255, 0, 0, 128]))
+        .save(f.0.join("images/a.png"))
+        .unwrap();
+    let first = f.render("first.png");
+    assert_eq!(first, f.render("again.png"));
+    assert!(first.pixels().any(|p| p.0 == [128, 0, 127, 255]));
+    assert!(first.pixels().any(|p| p[0] > 0 && p[0] < 128));
+    assert!(
+        first
+            .pixels()
+            .all(|p| p[1] == 0 && p[3] == 255 && p[0] as u16 + p[2] as u16 == 255)
+    );
+}
+
+#[test]
 fn alpha_aspect_and_anchor() {
     let f = Fixture::new(1);
     let mut input = RgbaImage::from_pixel(4, 2, Rgba([255, 0, 0, 128]));

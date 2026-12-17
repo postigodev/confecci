@@ -24,6 +24,36 @@ Edit [examples/confecci.toml](examples/confecci.toml) or pass another TOML file 
 
 Canvas and input images are limited to 16,384 pixels per side and 40 million pixels each. Images are decoded one at a time. Alpha is premultiplied for resizing and composited onto the opaque background. Output defaults to `preview.png`.
 
+## Procedural compositions
+
+```sh
+cargo run --release --locked -- preview --config examples/procedural.toml --width 1920 --height 1080 --seed 42 --output preview-42.png
+```
+
+The [procedural example](examples/procedural.toml) uses one or two images. Set relative integer weights in `[layout.weights]`. Defaults are solo 20, compact 35, loose 25 and balanced 20. To isolate a style, set its weight to 1 and all others to 0.
+
+- **Solo** places one eligible image near the anchor.
+- **Compact** packs rows near the anchor with slight vertical offsets and optional partial overlap.
+- **Loose** opens gaps and staggers the images vertically.
+- **Balanced** uses horizontal, diagonal, opposite-corner and asymmetric pairs. Larger groups use a jittered grid across the canvas.
+
+Set `layout.rotation_degrees` to the maximum absolute angle (0-180, default 0). Cluster rotations favor outward tilts. Solo and balanced draw independently. Rotations use bilinear interpolation on premultiplied pixels.
+
+Optional filename rules work across all modes. Match the exact filename and extension:
+
+```toml
+[assets.metadata."portrait.png"]
+overlap = "never"
+solo = false
+
+[assets.metadata."texture.webp"]
+overlap = "prefer"
+```
+
+Defaults are `overlap = "allow"` and `solo = true`. Global `allow_overlap = false` and either image's `never` take precedence over `prefer`. Bounds include transparent pixels. Legacy layouts disable overlap for the group if any selected image forbids it.
+
+Only feasible archetypes enter the draw. If all feasible weights are zero, Confecci falls back to compact for a group or solo for one eligible image. Impossible count or eligibility constraints return an error. After at most 16 geometry attempts, a group can fall back to an unrotated layout within the margins. Keep the seed and input files fixed to replay the result.
+
 ## Development
 
 ```sh

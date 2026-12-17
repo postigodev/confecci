@@ -1,4 +1,5 @@
 mod assets;
+mod composition;
 mod config;
 mod layout;
 mod render;

@@ -1,5 +1,6 @@
 use anyhow::{Result, ensure};
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Deserialize)]
@@ -17,13 +18,66 @@ pub struct Background {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Assets {
+    #[serde(default)]
+    pub metadata: BTreeMap<String, Metadata>,
     pub directory: PathBuf,
     pub min_count: usize,
     pub max_count: usize,
 }
+#[derive(Default, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Overlap {
+    Never,
+    #[default]
+    Allow,
+    Prefer,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug)]
+#[serde(default, deny_unknown_fields)]
+pub struct Metadata {
+    pub overlap: Overlap,
+    pub solo: bool,
+}
+impl Default for Metadata {
+    fn default() -> Self {
+        Self {
+            overlap: Overlap::Allow,
+            solo: true,
+        }
+    }
+}
+impl Assets {
+    pub fn policy(&self, path: &Path) -> Metadata {
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .and_then(|key| self.metadata.get(key))
+            .copied()
+            .unwrap_or_default()
+    }
+}
+#[derive(Deserialize, Clone, Copy, Debug)]
+#[serde(deny_unknown_fields, default)]
+pub struct Weights {
+    pub solo: u32,
+    pub compact: u32,
+    pub loose: u32,
+    pub balanced: u32,
+}
+impl Default for Weights {
+    fn default() -> Self {
+        Self {
+            solo: 20,
+            compact: 35,
+            loose: 25,
+            balanced: 20,
+        }
+    }
+}
 #[derive(Deserialize, Clone, Copy, Debug)]
 #[serde(rename_all = "kebab-case")]
 pub enum Mode {
+    Procedural,
     Corner,
     Center,
     Scatter,
@@ -37,9 +91,13 @@ pub enum Anchor {
     #[default]
     BottomRight,
 }
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone, Copy)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
+    #[serde(default)]
+    pub weights: Weights,
+    #[serde(default)]
+    pub rotation_degrees: f64,
     pub mode: Mode,
     #[serde(default)]
     pub anchor: Anchor,
@@ -83,6 +141,22 @@ impl Config {
             "expected 1 <= min_count <= max_count <= 64"
         );
         let l = &cfg.layout;
+        let weights = l.weights;
+        ensure!(
+            [
+                weights.solo,
+                weights.compact,
+                weights.loose,
+                weights.balanced
+            ]
+            .iter()
+            .any(|&w| w > 0),
+            "at least one layout weight must be positive"
+        );
+        ensure!(
+            (0.0..=180.0).contains(&l.rotation_degrees),
+            "rotation_degrees must be in [0, 180]"
+        );
         ensure!((0.0..0.5).contains(&l.margin), "margin must be in [0, 0.5)");
         ensure!(
             0.0 < l.min_scale && l.min_scale <= l.max_scale && l.max_scale <= 1.0,
@@ -96,6 +170,21 @@ impl Config {
 mod tests {
     use super::*;
     const EXAMPLE: &str = include_str!("../examples/confecci.toml");
+    #[test]
+    fn procedural_validation() {
+        for bad in [
+            "rotation_degrees = nan",
+            "rotation_degrees = -1.0",
+            "rotation_degrees = 181.0",
+            "[layout.weights]\nsolo=0\ncompact=0\nloose=0\nbalanced=0",
+            "[assets.metadata.\"a.png\"]\noverlap='invalid'",
+        ] {
+            assert!(
+                Config::parse(&format!("{EXAMPLE}\n{bad}")).is_err(),
+                "{bad}"
+            );
+        }
+    }
     #[test]
     fn validation() {
         assert!(Config::parse(EXAMPLE).is_ok());
