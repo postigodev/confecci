@@ -2,6 +2,7 @@
 name = "confecci"
 version = "0.1.0"
 edition = "2024"
+default-run = "confecci"
 
 [dependencies]
 anyhow = "1"
@@ -14,5 +15,6 @@ toml = { version = "0.9", default-features = false, features = ["std", "parse", 
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61.3", default-features = false, features = [
-    "std", "Win32_Foundation", "Win32_System_Com", "Win32_UI_HiDpi", "Win32_UI_Shell"
+    "std", "Win32_Foundation", "Win32_System_Com", "Win32_UI_HiDpi", "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging"
 ] }

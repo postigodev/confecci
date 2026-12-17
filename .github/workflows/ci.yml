@@ -20,3 +20,5 @@ jobs:
       - run: cargo +stable build --locked --release
       - if: runner.os == 'Windows'
         run: ./target/release/confecci.exe shuffle --help
+      - if: runner.os == 'Windows'
+        run: ./scripts/test-schedule.ps1

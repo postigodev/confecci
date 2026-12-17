@@ -20,7 +20,12 @@ fn execute(cmd: &mut Command) -> Result<()> {
     Ok(())
 }
 pub fn register(config: &Path, minutes: u32) -> Result<()> {
-    let exe = std::env::current_exe()?;
+    let exe = std::env::current_exe()?.with_file_name("confecci-silent.exe");
+    ensure!(
+        exe.is_file(),
+        "missing {}. Keep both release executables together",
+        exe.display()
+    );
     let config = std::path::absolute(config)?;
     execute(
         command("register")?

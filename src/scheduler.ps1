@@ -40,7 +40,7 @@ switch ($env:CONFECCI_OPERATION) {
         $trigger.Repetition.Interval = "PT$($minutes)M"
         $action = $definition.Actions.Create(0)
         $action.Path = $env:CONFECCI_EXE
-        $action.Arguments = 'shuffle --config "' + $env:CONFECCI_CONFIG + '"'
+        $action.Arguments = '"' + $env:CONFECCI_CONFIG + '"'
         $null = $folder.RegisterTaskDefinition($name,$definition,6,$sid,$null,3)
         Write-Output "Scheduled $name every $minutes minutes"
     }
