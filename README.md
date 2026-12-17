@@ -2,7 +2,26 @@
 
 Confecci generates static wallpapers from local images and a color palette. `preview` writes one PNG without changing the desktop. On Windows, `shuffle` applies one wallpaper per monitor. Rendering runs on the CPU and exits after each invocation.
 
-## Quick start
+| Balanced | Compact |
+| --- | --- |
+| ![Blue preview with a flower and rings on a diagonal](docs/balanced.png) | ![Cream preview with both shapes grouped near the lower right](docs/compact.png) |
+
+These are actual 640 x 360 previews with synthetic transparent inputs, enlarged scales and different palettes.
+
+## Portable Windows x64
+
+Extract the ZIP into a writable folder. Keep both executables together. Copy your PNG, JPEG or WebP files into `assets`, then run PowerShell from the extracted folder.
+
+```powershell
+.\confecci.exe preview --width 1920 --height 1080 --seed 42
+.\confecci.exe monitors
+.\confecci.exe shuffle --dry-run --seed 42
+.\confecci.exe shuffle --seed 42
+```
+
+Only the last command applies wallpapers. The included `confecci.toml` accepts a single image. See [SETUP.md](SETUP.md) for scheduling and upgrades.
+
+## Build from source
 
 Use stable Rust (tested with 1.92). From the repository root, put at least two PNG, JPEG or WebP files in `assets/` (create it if needed). Then run:
 
@@ -18,7 +37,7 @@ Edit [examples/confecci.toml](examples/confecci.toml) or pass another TOML file 
 
 - **background.palette** contains one or more quoted `#RRGGBB` colors. One entry is drawn per preview.
 - **assets.directory** resolves relative to the TOML file. Only regular files in that directory are considered. Names are sorted before sampling without replacement. Counts must satisfy `1 <= min_count <= max_count <= 64`. The maximum is capped at the number available. Too few files or a corrupt selected image stops generation.
-- **layout.mode** accepts `corner`, `center` or `scatter`. Corner packs from `top-left`, `top-right`, `bottom-left` or `bottom-right` (default anchor). Center aligns the group's bounding box to the canvas center.
+- **layout.mode** accepts `procedural`, `corner`, `center` or `scatter`. Corner packs from `top-left`, `top-right`, `bottom-left` or `bottom-right` (default anchor). Center aligns the group's bounding box to the canvas center.
 - **layout.margin** is a fraction of the shorter canvas side in [0, 0.5). **min_scale** and **max_scale** specify the target longest asset side as a fraction of that same dimension in (0, 1]. Images shrink further when needed to fit their cells. Aspect ratios are rounded to whole pixels.
 - **layout.allow_overlap** defaults to false. When enabled, adjacent images in a cluster overlap by about one eighth of the preceding image's width. Scatter samples the entire inset canvas when enabled and uses separate grid cells otherwise.
 
@@ -98,8 +117,13 @@ Only `schedule` registers or updates the current user's task. The CLI override
 takes precedence over TOML (1-44,640 minutes). The first run is one interval later.
 Registration uses the Windows PowerShell 5.1 Task Scheduler COM interface with
 an interactive token and least privilege. No credentials are stored.
-The task launches the executable directly with the absolute config path, including
-on battery, only while logged in. It skips overlapping launches and has a 30-minute
+The task starts `confecci-silent.exe` with the absolute config path, including
+on battery, only while logged in. This Windows-subsystem launcher runs the adjacent
+CLI with `CREATE_NO_WINDOW`, waits and returns its exit code. On failure it records the
+last 8 KiB of stderr in `%LOCALAPPDATA%\Confecci\schedule.log` with a Unix timestamp.
+The log resets before exceeding 64 KiB. Logging is best effort and can include local paths.
+Re-register older tasks once with `schedule` to switch to silent execution.
+Task Scheduler skips overlapping launches and has a 30-minute
 execution limit. Rerun `schedule` after moving files or changing the interval.
 Other config edits take effect at the next shuffle. Removing the task keeps the current wallpaper.
 
@@ -108,7 +132,9 @@ Other config edits take effect at the next shuffle. Removing the task keeps the 
 Confecci uses 32 numbered PNG slots in `%LOCALAPPDATA%\Confecci\wallpapers` and
 a file lock to serialize manual and scheduled shuffles. It reserves filenames
 reported by Windows, including remembered displays, and paths assigned in the current run.
-When it cannot verify the current list, it uses empty slots only. A full protected
+Empty device IDs are skipped. Before recycling a slot, Confecci checks that valid IDs
+are stable, all wallpaper queries succeeded and the attached count matches Windows'
+independent monitor count. When it cannot verify the list, it uses empty slots only. A full protected
 cache causes an error. Keep personal files outside this directory. Other virtual
 desktops and external wallpaper managers may have references Windows does not expose.
 An error on one display is reported with its ID. Successful assignments remain in
@@ -122,6 +148,24 @@ place and the command exits with failure after attempting the other displays.
 4. In a test session, disconnect a display during generation. Check the error, the other display and the next shuffle. After more than 32 assignments, confirm the slot limit and that active files remain. Test concurrent launches and check the lock is released after exit.
 5. If you want to test scheduling, check status first. On an account without an existing Confecci task, schedule a one-minute interval, inspect the task principal and IgnoreNew policy, wait for two runs, check the last result and verify no resident process. Run `unschedule`, confirm status and restore your original backgrounds in Settings.
 
+## Architecture
+
+1. The CLI reads TOML, resolves the input folder and sorts filenames. The Windows adapter queries device IDs and physical dimensions on every shuffle.
+2. The planner selects an archetype and image set using the seed. It checks rotated bounds, margins and overlap policy before decoding the selected images one at a time.
+3. The CPU renderer scales, rotates and composites premultiplied pixels. Preview encodes a PNG. Shuffle locks the cache, writes a PNG per display and calls `IDesktopWallpaper::SetWallpaper`.
+4. Each invocation exits. Windows owns the static desktop and the optional timer.
+
+## Local measurements
+
+Windows x64 release build with Rust 1.92. Five separate CLI previews per size using seeds 42, 91, 17, 63 and 777, one or two images from a local collection of 30. Times include process startup and PNG writes. Peak working set was sampled every 2 ms. These figures exclude the scheduler and desktop API.
+
+| Resolution | Median | Range | Highest observed working set |
+| --- | ---: | ---: | ---: |
+| 1920 x 1080 | 163 ms | 151-204 ms | 30.1 MiB |
+| 3840 x 2160 | 224 ms | 167-264 ms | 58.9 MiB |
+
+CLI size was 2,253,824 bytes and the launcher was 248,320 bytes. Image dimensions and compression affect time and memory.
+
 ## Development
 
 ```sh
@@ -130,4 +174,6 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The rendering core and preview CLI remain platform independent. CI builds and tests on Windows and Linux without applying wallpapers or registering tasks.
+The rendering core and preview CLI remain platform independent. CI builds and tests on Windows and Linux. The disposable Windows runner also checks task registration and removal without applying a wallpaper.
+
+Build the local ZIP on Windows x64 with `./scripts/package.ps1`. The script packages an explicit file list and never reads the developer's personal configuration or assets.
