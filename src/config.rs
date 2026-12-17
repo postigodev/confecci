@@ -6,9 +6,33 @@ use std::path::{Path, PathBuf};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(default)]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub monitors: Monitors,
+    #[serde(default)]
+    pub schedule: Schedule,
     pub background: Background,
     pub assets: Assets,
     pub layout: Layout,
+}
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Monitors {
+    #[serde(default)]
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub shared_palette: bool,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Schedule {
+    pub interval_minutes: u32,
+}
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            interval_minutes: 60,
+        }
+    }
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -128,6 +152,10 @@ impl Config {
     pub fn parse(s: &str) -> Result<Self> {
         let cfg: Self = toml::from_str(s)?;
         ensure!(
+            (1..=44640).contains(&cfg.schedule.interval_minutes),
+            "interval_minutes must be 1..=44640"
+        );
+        ensure!(
             !cfg.background.palette.is_empty(),
             "palette must contain at least one color"
         );
@@ -170,6 +198,15 @@ impl Config {
 mod tests {
     use super::*;
     const EXAMPLE: &str = include_str!("../examples/confecci.toml");
+    #[test]
+    fn old_configs_keep_independent_colors() {
+        let cfg = Config::parse(EXAMPLE).unwrap();
+        assert!(!cfg.monitors.shared_palette);
+        assert_eq!(cfg.schedule.interval_minutes, 60);
+        let cfg = Config::parse(include_str!("../examples/procedural.toml")).unwrap();
+        assert!(cfg.monitors.shared_palette);
+        assert!(Config::parse(&format!("{EXAMPLE}\n[schedule]\ninterval_minutes=0")).is_err());
+    }
     #[test]
     fn procedural_validation() {
         for bad in [

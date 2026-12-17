@@ -8,14 +8,23 @@ use image::{Rgba, RgbaImage, imageops};
 use rand::{SeedableRng, rngs::StdRng, seq::IndexedRandom};
 
 pub fn preview(cfg: &Config, w: u32, h: u32, seed: u64) -> Result<RgbaImage> {
+    generate(cfg, w, h, seed, None)
+}
+
+pub fn generate(
+    cfg: &Config,
+    w: u32,
+    h: u32,
+    seed: u64,
+    background_seed: Option<u64>,
+) -> Result<RgbaImage> {
     layout::check_size(w, h)?;
     let mut rng = StdRng::seed_from_u64(seed);
-    let [r, g, b] = color(
-        cfg.background
-            .palette
-            .choose(&mut rng)
-            .context("empty palette")?,
-    )?;
+    // Always consume the same palette draw so sharing a color never changes geometry.
+    let palette = &cfg.background.palette;
+    let local = palette.choose(&mut rng).context("empty palette")?;
+    let shared = background_seed.and_then(|s| palette.choose(&mut StdRng::seed_from_u64(s)));
+    let [r, g, b] = color(shared.unwrap_or(local))?;
     let a = &cfg.assets;
     let mut paths = assets::discover(&a.directory)?;
     let kind = composition::select(cfg, &mut paths, &mut rng)?;
@@ -72,4 +81,26 @@ fn rotate(src: RgbaImage, p: composition::Placement) -> RgbaImage {
         let v = c * dy - s * dx + (h + 1) as f32 * 0.5;
         imageops::interpolate_bilinear(&padded, u, v).unwrap_or(Rgba([0; 4]))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn shared_background_keeps_independent_layouts() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("confecci-colors-{}", rand::random::<u64>()));
+        std::fs::create_dir(&dir)?;
+        RgbaImage::from_pixel(10, 20, Rgba([255, 255, 255, 255])).save(dir.join("a.png"))?;
+        let mut cfg = Config::parse(include_str!("../examples/procedural.toml"))?;
+        cfg.assets.directory = dir.clone();
+        let a = preview(&cfg, 320, 180, 11)?;
+        let b = generate(&cfg, 320, 180, 12, Some(11))?;
+        assert_eq!(a.get_pixel(0, 0), b.get_pixel(0, 0));
+        assert_ne!(a, b);
+        let mask = |img: &RgbaImage| img.pixels().map(|p| p.0 == [255; 4]).collect::<Vec<_>>();
+        assert_eq!(mask(&b), mask(&preview(&cfg, 320, 180, 12)?));
+        assert_eq!(b, generate(&cfg, 320, 180, 12, Some(11))?);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
 }

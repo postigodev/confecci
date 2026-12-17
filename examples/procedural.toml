@@ -25,3 +25,10 @@ solo = 20
 compact = 35
 loose = 25
 balanced = 20
+
+[monitors]
+shared_palette = true
+
+# Only used when you explicitly run the schedule command.
+[schedule]
+interval_minutes = 60
