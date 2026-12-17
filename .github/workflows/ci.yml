@@ -1,24 +1,79 @@
-name: Build and test
-on: [push, pull_request]
+name: Publish Confecci v0.1.0
+on:
+  push:
+    branches: ['release-prep/v0.1.0-4b1b027']
 permissions:
   contents: read
 jobs:
-  test:
-    strategy:
-      matrix:
-        os: [windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+  package:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: 4b1b0272550a595ada427e077443db7844842a0e
           persist-credentials: false
-      - run: rustup update stable --no-self-update
-      - run: rustup component add rustfmt clippy --toolchain stable
-      - run: cargo +stable fmt --check
-      - run: cargo +stable clippy --locked --all-targets -- -D warnings
-      - run: cargo +stable test --locked
-      - run: cargo +stable build --locked --release
-      - if: runner.os == 'Windows'
-        run: ./target/release/confecci.exe shuffle --help
-      - if: runner.os == 'Windows'
-        run: ./scripts/test-schedule.ps1
+      - name: Build Windows x64 and verify all entries
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne '4b1b0272550a595ada427e077443db7844842a0e') { throw 'Unexpected checkout' }
+          ./scripts/package.ps1
+          $zip = 'dist/confecci-v0.1.0-windows-x64.zip'
+          if ((Get-FileHash $zip).Hash -ne (Get-Content "$zip.sha256" -Raw).Split(' ')[0]) { throw 'Checksum mismatch' }
+          $archive = [IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip).Path)
+          $entries = @($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+          $archive.Dispose()
+          $expected = @('assets/','confecci.exe','confecci-silent.exe','SETUP.md','LICENSE','THIRD_PARTY_NOTICES.txt','confecci.toml','examples/procedural.toml')
+          if (Compare-Object $expected $entries -CaseSensitive) { throw 'Unexpected ZIP entries' }
+          Expand-Archive $zip check
+          foreach ($file in 'LICENSE','SETUP.md','THIRD_PARTY_NOTICES.txt','examples/procedural.toml') {
+            if ((Get-FileHash "check/$file").Hash -ne (Get-FileHash $file).Hash) { throw $file }
+          }
+          if ((Get-Content check/confecci.toml -Raw) -cne (Get-Content examples/procedural.toml -Raw).Replace('../assets','./assets')) { throw 'Wrong template' }
+          foreach ($file in 'confecci.exe','confecci-silent.exe') {
+            if ((Get-FileHash "check/$file").Hash -ne (Get-FileHash "target/release/$file").Hash) { throw $file }
+            $bytes = [IO.File]::ReadAllBytes((Resolve-Path "check/$file").Path)
+            if ([BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes,60)+4) -ne 0x8664) { throw 'Wrong architecture' }
+          }
+          ./check/confecci.exe --version
+          if ($LASTEXITCODE) { throw 'Binary failed' }
+          Copy-Item RELEASE_NOTES.md dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-windows-package
+          path: dist/
+          retention-days: 1
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-windows-package
+      - name: Check final main CI and publish verified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: postigodev/confecci
+          REV: 4b1b0272550a595ada427e077443db7844842a0e
+        run: |
+          set -euo pipefail
+          zip=confecci-v0.1.0-windows-x64.zip
+          tr -d '\r' < "$zip.sha256" | sha256sum --check
+          test "$(gh api repos/$GH_REPO/actions/runs/50169034089 --jq .head_sha)" = "$REV"
+          for attempt in {1..30}; do
+            state=$(gh api repos/$GH_REPO/actions/runs/50169034089 --jq '.conclusion // .status')
+            if [ "$state" = success ]; then break; fi
+            if [ "$state" != in_progress ] && [ "$state" != queued ]; then exit 1; fi
+            sleep 10
+          done
+          test "$state" = success
+          test "$(gh api repos/$GH_REPO/commits/main --jq .sha)" = "$REV"
+          test "$(gh api repos/$GH_REPO/git/matching-refs/tags/v0.1.0 --jq 'length')" = 0
+          gh release create v0.1.0 "$zip" "$zip.sha256" --target "$REV" --title "Confecci v0.1.0" --notes-file RELEASE_NOTES.md
+          test "$(gh api repos/$GH_REPO/commits/v0.1.0 --jq .sha)" = "$REV"
+          gh release download v0.1.0 --dir verify
+          cmp "$zip" "verify/$zip"
+          cmp "$zip.sha256" "verify/$zip.sha256"
